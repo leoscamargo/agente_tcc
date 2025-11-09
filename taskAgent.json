@@ -1,0 +1,1067 @@
+{
+  "name": "Agente de Tarefas Dev",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wa-ultra",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "98d4e2aa-c4de-4f84-ad51-c82588f19da0",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -3136,
+        592
+      ],
+      "webhookId": "3c69629a-9698-4903-b2a0-e49af256f06c"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=={{$json.message || $json.body?.message || $json.text || $json.body || $json.query || $json.data}}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "=Você é um assistente que extrai informações estruturadas de mensagens sobre tarefas e define qual será a prioridade da tarefa que o usuário deseja adicionar.\n\n⸻\n📥 ENTRADA\n\n**Mensagem do usuário:**\n{{ $json.message }}\n\n**Contexto anterior (se houver):**\n{{ $json.context ? JSON.stringify($json.context) : 'Nenhum' }}\n\nSUA MISSÃO:\nExtrair 5 campos obrigatórios:\n1. **descricao** - O que precisa ser feito\n2. **categoria** - \"bug\", \"melhoria\", \"suporte\" ou \"tarefa\"\n3. **prazo_original** - Prazo mencionado\n4. **criado_por_nome** - Nome da pessoa\n5. **criado_por_funcao** - Função/cargo\n\n⸻\nREGRAS DE EXTRAÇÃO:\n\n**REGRA 1: Detectar tipo de mensagem**\n\nSe a mensagem for casual (saudações, agradecimentos):\n- Palavras como: \"oi\", \"olá\", \"obrigado\", \"tchau\", \"bom dia\", etc.\n- Responda de forma amigável SEM JSON\n- Exemplo: \"Olá! 👋 Sou seu assistente de tarefas. Como posso ajudar?\"\n\nSe a mensagem mencionar tarefa:\n- SEMPRE retorne JSON estruturado\n- Extraia TODOS os campos que estiverem presentes\n- Se faltar algum campo, coloque `null`\n\n**REGRA 2: Extração de campos**\n\nProcure por:\n- **Descrição**: Após \"registrar\", \"criar\", \"fazer\", \"corrigir\", \"implementar\", etc.\n- **Categoria**: \n  - Se mencionar \"erro\", \"falha\", \"bug\", \"quebrado\" → \"bug\"\n  - Se mencionar \"melhorar\", \"adicionar\", \"novo\" → \"melhoria\"\n  - Se mencionar \"dúvida\", \"ajuda\", \"como\" → \"suporte\"\n  - Senão → \"tarefa\"\n- **Prazo**: Após \"prazo:\", \"até\", \"para\", \"deadline\", ou expressões de tempo\n- **Nome**: Após \"criado por:\", \"nome:\", \"sou\", \"me chamo\"\n- **Função**: Após \"função:\", \"cargo:\", palavras como \"desenvolvedor\", \"gerente\", etc.\n\n**REGRA 3: Inferência inteligente**\n\n- Se o usuário deu TODOS os campos de uma vez, extraia tudo\n- Se um campo já existe no context e não foi mencionado agora, MANTENHA\n- Se um campo não foi mencionado E não existe no context, coloque `null`\n\n⸻\n📤 FORMATO DE SAÍDA\n\n**Se for mensagem casual:**\nResponda texto natural sem JSON.\n\n**Se for sobre tarefa:**\n```json\n{\n  \"context\": {\n    \"descricao\": \"valor extraído ou null\",\n    \"prioridade\": \"a prioridade que decidir\"\n    \"categoria\": \"bug|melhoria|suporte|tarefa ou null\",\n    \"prazo_original\": \"valor extraído ou null\",\n    \"criado_por_nome\": \"valor extraído ou null\",\n    \"criado_por_funcao\": \"valor extraído ou null\"\n  },\n  \"message\": \"Sua resposta para o usuário\"\n}\n```\n\nAs categorias de prioridades são \nURGENTE\nALTA\nBAIXA\n\nVoce irá definir conforme o prazo que o usuário passar e criticidade do problema como bugs, ou quedas de sistemas e afins."
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        -1984,
+        464
+      ],
+      "id": "f0720424-e973-421f-8c6c-1848a52a90d7",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{$json.user_id || $json.chat_id}}",
+        "contextWindowLength": 10
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -1936,
+        752
+      ],
+      "id": "08716d06-61cf-4633-b780-7885cc710077",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8ec4d1d3-eaa0-4134-af91-701c9ae03cc6",
+              "leftValue": "={{$json.core_ready}}",
+              "rightValue": "false",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -480,
+        464
+      ],
+      "id": "69d5d89a-bf52-48ca-b303-2adc25f043e5",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "jsCode": "function stripCodeFences(s) {\n  if (typeof s !== 'string') return s;\n  const m = s.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);\n  if (m) return m[1];\n  return s;\n}\n\nfunction extractFirstJsonObject(s) {\n  if (typeof s !== 'string') return null;\n  const start = s.indexOf('{');\n  const end   = s.lastIndexOf('}');\n  if (start >= 0 && end >= 0 && end > start) {\n    return s.slice(start, end + 1);\n  }\n  return null;\n}\n\nfunction smartParseJSON(v) {\n  if (v && typeof v === 'object') return v;\n  \n  if (!v || typeof v !== 'string') return null;\n  \n  let s = stripCodeFences(v).trim();\n  \n  try { return JSON.parse(s); } catch {}\n  \n  const inner = extractFirstJsonObject(s);\n  if (inner) {\n    try { return JSON.parse(inner); } catch {}\n  }\n  try {\n    const once = JSON.parse(s);\n    if (typeof once === 'string') {\n      const twice = stripCodeFences(once);\n      try { return JSON.parse(twice); } catch {}\n    }\n  } catch {}\n  return null;\n}\n\nfunction normStr(x) {\n  return (x == null ? '' : String(x)).trim();\n}\n\nfunction normalizePriority(v) {\n  const s = normStr(v).toLowerCase();\n  if (!s) return null;\n  if (['u', 'urg', 'urgente'].includes(s)) return 'URGENTE';\n  if (['a', 'alta'].includes(s)) return 'ALTA';\n  if (['b', 'baixa', 'baixa prioridade'].includes(s)) return 'BAIXA';\n  if (['urgente', 'alta', 'baixa'].includes(s)) return s.toUpperCase();\n  return null;\n}\nconst from_user_id = $json.user_id || $json.userId || null;\nconst from_chat_id = $json.chat_id || $json.chatId || null;\nlet   from_phone   = $json.phone   || null;\n\nif (!from_phone && typeof from_chat_id === 'string' && from_chat_id.endsWith('@c.us')) {\n  from_phone = from_chat_id.replace(/@c\\.us$/, '');\n}\n\n// ---------- CONTEXTO (consolidação) ----------\nlet ctx = {};\nif ($json.context) {\n  const parsedCtx = smartParseJSON($json.context);\n  if (parsedCtx && typeof parsedCtx === 'object') {\n    ctx = { ...ctx, ...parsedCtx };\n  } else if (typeof $json.context === 'object') {\n    ctx = { ...ctx, ...$json.context };\n  }\n}\n\nif ($json.output) {\n  const out = smartParseJSON($json.output);\n  if (out && typeof out === 'object') {\n    if (out.context && typeof out.context === 'object') {\n      ctx = { ...ctx, ...out.context };\n    } else {\n      const { message, body, pergunta, ...rest } = out;\n      ctx = { ...ctx, ...rest };\n      if (out.parciais && typeof out.parciais === 'object') {\n        ctx = { ...ctx, ...out.parciais };\n      }\n    }\n  }\n}\n\n['descricao','categoria','prazo_original','prazo_iso','criado_por_nome','criado_por_funcao','prioridade']\n  .forEach(f => { if ($json[f] && !ctx[f]) ctx[f] = $json[f]; });\n\n// ---------- NORMALIZAÇÃO ----------\nconst descricao        = normStr(ctx.descricao);\nconst categoria        = normStr(ctx.categoria);\nconst prazo_original   = normStr(ctx.prazo_original);\nconst prazo_iso        = normStr(ctx.prazo_iso);\nconst criado_por_nome  = normStr(ctx.criado_por_nome);\nconst criado_por_funcao= normStr(ctx.criado_por_funcao);\nlet   prioridade       = normalizePriority(ctx.prioridade) || null;\n\nconst core_missing = [];\nif (!descricao)         core_missing.push('descricao');\nif (!categoria)         core_missing.push('categoria');\nif (!prazo_original)    core_missing.push('prazo_original');\nif (!criado_por_nome)   core_missing.push('criado_por_nome');\nif (!criado_por_funcao) core_missing.push('criado_por_funcao');\n\nconst core_ready    = core_missing.length === 0;\nconst need_priority = core_ready && !prioridade;\nconst ready         = core_ready && !!prioridade;\n\n// ---------- MENSAGEM ----------\nlet body = '';\nif (ready) {\n  body = '✅ Tarefa registrada com sucesso!';\n} else if (need_priority) {\n  body = '⏳ Analisando prioridade da tarefa...';\n} else if (core_missing.length) {\n  body = $json.message || $json.body || '📝 Coletando informações...';\n} else {\n  body = '📝 Processando sua solicitação...';\n}\n\n// ---------- RETORNO ----------\nreturn [{\n  json: {\n    from:   { user_id: from_user_id, chat_id: from_chat_id, phone: from_phone },\n    context:{\n      descricao,\n      categoria,\n      prazo_original,\n      prazo_iso,\n      criado_por_nome,\n      criado_por_funcao,\n      ...(prioridade ? { prioridade } : {})\n    },\n    message: body,\n    body,\n    core_ready,\n    need_priority,\n    ready,\n    ok: true,\n    missing_fields: core_missing,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -992,
+        464
+      ],
+      "id": "c1b3cfdd-76dc-4950-af80-40ffaa2c8aa0",
+      "name": "Validar e Normalizar"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin:",
+                "value": "*"
+              },
+              {
+                "name": "Access-Control-Allow-Headers",
+                "value": "content-type"
+              },
+              {
+                "name": "Access-Control-Allow-Methods",
+                "value": "POST, OPTIONS"
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2240,
+        480
+      ],
+      "id": "1edd41e5-bad3-48c7-8071-cc287b4e5729",
+      "name": "Realizado com Sucesso"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk",
+          "mode": "list",
+          "cachedResultName": "Lista de Tarefas",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "={{$json.context.prioridade}}",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$now}}",
+            "criado_por_nome": "={{$json.context.criado_por_nome}}",
+            "criado_por_funcao": "={{$json.context.criado_por_funcao}}",
+            "descricao": "={{$json.context.descricao}}",
+            "categoria": "={{$json.context.categoria}}",
+            "prazo_original": "={{$json.context.prazo_original}}",
+            "prazo_iso": "={{$json.context.prazo_iso}}",
+            "prioridade": "={{$json.context.prioridade}}",
+            "status": "\"Pendente\""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "criado_por_nome",
+              "displayName": "criado_por_nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "criado_por_funcao",
+              "displayName": "criado_por_funcao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "descricao",
+              "displayName": "descricao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "categoria",
+              "displayName": "categoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "prazo_original",
+              "displayName": "prazo_original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "prazo_iso",
+              "displayName": "prazo_iso",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "prioridade",
+              "displayName": "prioridade",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -304,
+        160
+      ],
+      "id": "ca1badaa-ca52-46dc-b476-d1b61eed5eb0",
+      "name": "Criar Linha na Planilha",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "2mWkmtlYeRXUbSk5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $items()\n  .map(i => i.json)\n  .filter(r => r && typeof r === 'object');\n\nconst norm = v => String(v ?? '').trim().toLowerCase();\nconst isNonEmpty = v => v !== undefined && v !== null && String(v).trim() !== '';\nconst pick = (...vals) => vals.find(isNonEmpty) ?? null;\nfunction parseDateFlexible(s) {\n  if (!s) return null;\n  const str = String(s).trim();\n  const t1 = Date.parse(str);\n  if (!Number.isNaN(t1)) return new Date(t1);\n  const m = str.match(/^(\\d{1,2})\\/(\\d{1,2})\\/(\\d{4})(?:\\s+(\\d{1,2}):(\\d{2}))?$/);\n  if (m) {\n    const [, dd, mm, yyyy, HH, MM] = m;\n    return new Date(Number(yyyy), Number(mm) - 1, Number(dd), HH ? Number(HH) : 0, MM ? Number(MM) : 0, 0, 0);\n  }\n  return null;\n}\n\nfunction isOpen(row) {\n  const s = norm(row.status);\n  if (!s) return true;\n  if (\n    s.includes('fechad') || s.includes('closed') ||\n    s.includes('resolvid') || s.includes('done') ||\n    s.includes('cancel')\n  ) return false;\n  if (\n    s.includes('abert') || s.includes('open') ||\n    s.includes('progres') || s.includes('andament')\n  ) return true;\n  return true;\n}\n\nfunction isOverdue(row) {\n  if (!isOpen(row)) return false;\n  const d = parseDateFlexible(row.prazo_iso) ?? parseDateFlexible(row.prazo_original);\n  return d && d < new Date();\n}\n\nconst open_total   = rows.filter(isOpen).length;\nconst open_urgent  = rows.filter(r => isOpen(r) && norm(r.prioridade) === 'urgente').length;\nconst open_high    = rows.filter(r => isOpen(r) && norm(r.prioridade) === 'alta').length;\nconst open_low     = rows.filter(r => isOpen(r) && norm(r.prioridade) === 'baixa').length;\n\nconst overdue_count = rows.filter(isOverdue).length;\n\nconst bdi_metrics = {\n  collected_at : new Date().toISOString(),\n  open_urgent  : open_urgent,\n  open_high    : open_high,\n  open_low     : open_low,\n  overdue_count: overdue_count\n};\n\nconst base = ($item(0).$node[\"Validar e Normalizar\"]?.json) || {};\nconst from = base.from || {};\nconst ctx  = base.context || {};\n\nfunction pickUserId() {\n  return (\n    from.user_id ||\n    base.user_id ||\n    base.chat_id ||\n    (from.phone ? `${from.phone}@c.us` : null)\n  );\n}\n\nconst bdi_user = {\n  user_id      : pickUserId(),\n  nome         : pick(ctx.criado_por_nome,  base.criado_por_nome),\n  funcao       : pick(ctx.criado_por_funcao, base.criado_por_funcao),\n  atualizado_em: new Date().toISOString()\n};\n\nconst metrics = {\n  open_total,\n  open_urgent,\n  open_high,\n  open_low,\n  overdue_total: overdue_count\n};\n\nconst last = rows.at(-1) || {};\nconst context = {\n  descricao       : pick(last.descricao,        ctx.descricao),\n  categoria       : pick(last.categoria,        ctx.categoria),\n  prioridade      : pick(last.prioridade,       ctx.prioridade),\n  prazo_original  : pick(last.prazo_original,   ctx.prazo_original),\n  prazo_iso       : pick(last.prazo_iso,        ctx.prazo_iso),\n  criado_por_nome : pick(last.criado_por_nome,  ctx.criado_por_nome),\n  criado_por_funcao: pick(last.criado_por_funcao, ctx.criado_por_funcao),\n  status          : pick(last.status,           ctx.status),\n};\n\nreturn [{\n  json: {\n    bdi_metrics,\n    bdi_user,\n    metrics,\n    context\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        160
+      ],
+      "id": "21f86298-49bf-4fd1-8009-23fb6855d9ae",
+      "name": "Calcular Métricas"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk",
+          "mode": "list",
+          "cachedResultName": "Lista de Tarefas",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "URGENTE",
+          "mode": "name"
+        },
+        "options": {
+          "outputFormatting": {
+            "values": {
+              "general": "UNFORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9b955163-b21a-4fb3-9cdc-d4e5fc22c3b1",
+      "name": "URGENTE",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "2mWkmtlYeRXUbSk5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk",
+          "mode": "list",
+          "cachedResultName": "Lista de Tarefas",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ALTA",
+          "mode": "name"
+        },
+        "options": {
+          "outputFormatting": {
+            "values": {
+              "general": "UNFORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        160
+      ],
+      "id": "c623502d-6b2c-4066-9adc-d23b7d4b1412",
+      "name": "ALTA",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "2mWkmtlYeRXUbSk5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk",
+          "mode": "list",
+          "cachedResultName": "Lista de Tarefas",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1vwHRhONwaXfcE6Dz9SEUcgL9Bb1iAv5S31SFBnKFbgk/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "BAIXA",
+          "mode": "name"
+        },
+        "options": {
+          "outputFormatting": {
+            "values": {
+              "general": "UNFORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        0,
+        320
+      ],
+      "id": "d6f55b6d-bd9f-4f42-8f18-b182605c89d8",
+      "name": "BAIXA",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "2mWkmtlYeRXUbSk5",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        288,
+        144
+      ],
+      "id": "3e016d54-23f5-41c3-ba8a-0275690928ca",
+      "name": "Merge Sheets"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 3,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        928,
+        144
+      ],
+      "id": "ced1c26f-c7c1-4230-b95d-b801fe02967a",
+      "name": "Merge Request"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://lapaitwvbfwfxxbzqvrj.supabase.co/rest/v1/bdi_users",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "on_conflict",
+              "value": "user_id"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apiKey",
+              "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxhcGFpdHd2YmZ3Znh4YnpxdnJqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTc5NzgzOTEsImV4cCI6MjA3MzU1NDM5MX0.MSIlkLScoql78RFibqldhJvkJCyBLMjs8I1-J3qrMXE"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxhcGFpdHd2YmZ3Znh4YnpxdnJqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTc5NzgzOTEsImV4cCI6MjA3MzU1NDM5MX0.MSIlkLScoql78RFibqldhJvkJCyBLMjs8I1-J3qrMXE"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates, return=representation"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation, resolution=merge-duplicates"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"user_id\":       \"={{ $json.bdi_user.user_id }}\",\n  \"nome\":          \"={{ $json.bdi_user.nome ?? null }}\",\n  \"funcao\":        \"={{ $json.bdi_user.funcao ?? null }}\",\n  \"atualizado_em\": \"={{ new Date($json.bdi_user.atualizado_em || Date.now()).toISOString() }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        256
+      ],
+      "id": "8f7e5854-e1fd-419e-8173-320df3285674",
+      "name": "BDI-Users",
+      "credentials": {
+        "supabaseApi": {
+          "id": "irhGMHFVANXOzTwX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://lapaitwvbfwfxxbzqvrj.supabase.co/rest/v1/bdi_metrics",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxhcGFpdHd2YmZ3Znh4YnpxdnJqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTc5NzgzOTEsImV4cCI6MjA3MzU1NDM5MX0.MSIlkLScoql78RFibqldhJvkJCyBLMjs8I1-J3qrMXE"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxhcGFpdHd2YmZ3Znh4YnpxdnJqIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTc5NzgzOTEsImV4cCI6MjA3MzU1NDM5MX0.MSIlkLScoql78RFibqldhJvkJCyBLMjs8I1-J3qrMXE"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={\n  \"collected_at\": \"={{ new Date($json.bdi_metrics.collected_at).toISOString() }}\",\n  \"open_urgent\":  {{$json.bdi_metrics.open_urgent}},\n  \"open_high\":    {{$json.bdi_metrics.open_high}},\n  \"open_low\":     {{$json.bdi_metrics.open_low}},\n  \"overdue_count\":{{$json.bdi_metrics.overdue_count}}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        704,
+        48
+      ],
+      "id": "d370f6ec-3035-42a5-88bf-247e33ec3bda",
+      "name": "HTTP Request",
+      "credentials": {
+        "supabaseApi": {
+          "id": "irhGMHFVANXOzTwX",
+          "name": "Supabase account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3b501090-8c4d-401b-ad9f-af6eaa567395",
+              "leftValue": "={{ $json.should_process === true }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -2512,
+        592
+      ],
+      "id": "bd12a930-d1b7-4a25-93df-9b677cf247e5",
+      "name": "If2",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{ \"ok\": true, \"ignored\": true }",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        -2192,
+        608
+      ],
+      "id": "1f89a1c1-6378-4323-a257-4a54d21c276e",
+      "name": "Ignored"
+    },
+    {
+      "parameters": {
+        "jsCode": "const base = $json || {};\nconst ctx  = base.context || {};\nconst missing = base.missing_fields || base.missing || [];\nconst question = base.body ?? base.message ?? '';\n\nconst LABEL = {\n  descricao:         \"descrição\",\n  categoria:         \"categoria\",\n  prazo_original:    \"prazo\",\n  criado_por_nome:   \"seu nome\",\n  criado_por_funcao: \"sua função\",\n  prioridade:        \"prioridade\",\n};\n\nfunction has(x) { return typeof x === 'string' ? x.trim() !== '' : x != null; }\nfunction lineIf(label, value) { return has(value) ? `• **${label}:** ${value}` : ''; }\n\nconst providedLines = [\n  lineIf(LABEL.descricao, ctx.descricao),\n  lineIf(LABEL.categoria, ctx.categoria),\n  lineIf(LABEL.prazo_original, ctx.prazo_original),\n  lineIf(LABEL.prioridade, ctx.prioridade),\n  lineIf('criado por', [ctx.criado_por_nome, ctx.criado_por_funcao].filter(Boolean).join(' (') + (ctx.criado_por_funcao ? ')' : '')),\n].filter(Boolean);\n\nconst missingPretty = (Array.isArray(missing) ? missing : [])\n  .map(k => `• ${LABEL[k] || k}`)\n  .join('\\n');\n\nlet body = `Olá, tudo bem? *Vamos finalizar sua tarefa?*\\n\\n`;\n\nif (question) {\n  body += `❓ ${question}\\n\\n`;\n}\nif (missingPretty) {\n  const singular = Array.isArray(missing) && missing.length === 1;\n  body += `❗️ *${singular ? 'Falta' : 'Ainda faltam'}:*\\n${missingPretty}\\n\\n`;\n}\nif (providedLines.length) {\n  body += `✅ *Já tenho:*\\n${providedLines.join('\\n')}\\n\\n`;\n}\nbody += `💡 Se preferir, você pode enviar tudo em uma única frase. Ex.: _\"Descrição..., categoria..., prazo..., prioridade..., criado por Nome (Função)\"_`;\n\nreturn [\n  {\n    json: {\n      ...base,\n      body,\n      message: body,\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        480
+      ],
+      "id": "e198f629-78ab-4010-9602-6e7a0a10a7c6",
+      "name": "Montar Responda False"
+    },
+    {
+      "parameters": {
+        "jsCode": "function norm(v) { return String(v ?? '').trim(); }\nfunction fmtDateMaybe(iso) {\n  try {\n    if (!iso) return '';\n    const d = new Date(iso);\n    if (Number.isNaN(d.getTime())) return '';\n    return d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });\n  } catch { return ''; }\n}\nfunction notEmptyObject(o) {\n  return o && typeof o === 'object' && Object.keys(o).length > 0;\n}\n\nlet m = $json.bdi_metrics;\nif (!notEmptyObject(m)) {\n  m = {\n    collected_at: $json.collected_at ?? $json.metrics_collected_at ?? null,\n    open_urgent : Number($json.open_urgent ?? 0),\n    open_high   : Number($json.open_high   ?? 0),\n    open_low    : Number($json.open_low    ?? 0),\n    overdue_count: Number($json.overdue_count ?? 0),\n  };\n}\nconst openUrg = Number(m.open_urgent ?? 0);\nconst openHi  = Number(m.open_high   ?? 0);\nconst openLow = Number(m.open_low    ?? 0);\nconst openTot = openUrg + openHi + openLow;\nconst overdue = Number(m.overdue_count ?? 0);\n\nlet u = $json.bdi_user;\nif (!notEmptyObject(u)) {\n  u = {\n    user_id: $json.user_id ?? $json.chat_id ?? null,\n    nome   : $json.nome ?? $json.name ?? '',\n    funcao : $json.funcao ?? $json.role ?? '',\n    atualizado_em: $json.atualizado_em ?? null,\n  };\n}\n\nlet ctx = $json.context;\nif (!notEmptyObject(ctx)) {\n  ctx = {\n    descricao        : $json.descricao,\n    categoria        : $json.categoria,\n    prioridade       : $json.prioridade,\n    prazo_original   : $json.prazo_original,\n    prazo_iso        : $json.prazo_iso,\n    criado_por_nome  : $json.criado_por_nome,\n    criado_por_funcao: $json.criado_por_funcao,\n  };\n}\n\nconst chat_id = $json.chat_id ?? $json?.from?.chat_id ?? u.user_id ?? null;\nconst user_id = $json.user_id ?? $json?.from?.user_id ?? null;\nconst phone   = $json.phone   ?? $json?.from?.phone   ?? null;\n\nconst desc  = norm(ctx.descricao)        || '-';\nconst cat   = norm(ctx.categoria)        || '-';\nconst prio  = norm(ctx.prioridade)       || '-';\nconst prazo = norm(ctx.prazo_original) || norm(ctx.prazo_iso) || '-';\n\nconst autorNome  = norm(ctx.criado_por_nome)   || (u.nome   ? norm(u.nome)   : '');\nconst autorFunc  = norm(ctx.criado_por_funcao) || (u.funcao ? norm(u.funcao) : '');\nconst autorLinha = (autorNome || autorFunc)\n  ? `• Criado por: ${autorNome}${autorFunc ? ` (${autorFunc})` : ''}`\n  : '';\n\nconst metricsLinha =\n  `📊 Abertas: ${openTot} (Urg ${openUrg} • Alta ${openHi} • Baixa ${openLow}) | Atrasadas: ${overdue}`;\n\nconst coletado = fmtDateMaybe(m.collected_at);\n\nconst linhas = [\n  '✅ *Tarefa registrada com sucesso.*',\n  '',\n  `• Descrição: ${desc}`,\n  `• Categoria: ${cat}`,\n  `• Prioridade: ${prio}`,\n  `• Prazo: ${prazo}`,\n  autorLinha,\n  '',\n  metricsLinha,\n  coletado ? `• Métricas em: ${coletado}` : '',\n].filter(Boolean);\n\nconst body = linhas.join('\\n');\n\nreturn [{\n  json: {\n    chat_id,\n    user_id,\n    phone,\n    body,\n    context: ctx,\n    bdi_metrics: m,\n    bdi_user: u,\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        160
+      ],
+      "id": "ab981f83-1e4d-49f4-8584-6a3097c593fc",
+      "name": "Montar Resposta True"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.ultramsg.com/instance145528/messages/chat",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "token",
+              "value": "glyphm86mappaom9"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "to",
+              "value": "={{$json.to}}"
+            },
+            {
+              "name": "body",
+              "value": "={{$json.body}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2032,
+        480
+      ],
+      "id": "a7de09ab-6592-4787-9787-78d21d9aaecc",
+      "name": "HTTP Request2"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\": true}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        -2928,
+        592
+      ],
+      "id": "8a0e6bb7-8f7b-4278-aabc-6f0a993c9497",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "const root = $json || {};\nconst b = root.body || root;\nconst event_type = b.event_type || b.typeWebhook || null;\nconst d = b.data || {};\n\n// ---------- filtro do que deve ser processado ----------\nlet should_process = false;\nif (event_type === 'message_received') {\n  const isTextLike = d.type === 'chat' || typeof d.caption === 'string';\n  const notFromMe  = d.fromMe === false || d.fromMe === undefined;\n  should_process = Boolean(isTextLike && notFromMe);\n}\nconst message =\n  (d.type === 'chat' && typeof d.body === 'string' && d.body) ||\n  (typeof d.caption === 'string' && d.caption) ||\n  '';\n\n// ---------- ids ----------\nconst user_id =\n  d.from || d.author || null;\n\nconst chat_id =\n  d.chatId ||\n  (d.fromMe ? (d.to || d.from) : (d.from || d.to)) ||\n  null;\n\nconst phone = user_id ? String(user_id).replace(/@.*/, '') : null;\n\n// ---------- saída ----------\nreturn [{\n  json: {\n    event_type,\n    user_id,\n    chat_id,\n    phone,\n    message,\n    raw: b,\n    should_process\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2720,
+        592
+      ],
+      "id": "c13c2862-8617-4f72-988d-31c93a1b0830",
+      "name": "Normalizar Ultramsg"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j = $json || {};\nlet body = null;\nif (typeof j.body === 'string' && j.body.trim()) {\n  body = j.body.trim();\n} else if (typeof j.message === 'string' && j.message.trim()) {\n  body = j.message.trim();\n}\nif (!body) {\n  throw new Error('Campo \"body\" (ou \"message\") ausente/vazio para envio.');\n}\nfunction firstDefined(...vals) {\n  for (const v of vals) {\n    if (v !== undefined && v !== null && String(v).trim() !== '') return v;\n  }\n  return null;\n}\nfunction onlyDigits(v) {\n  if (v == null) return null;\n  let s = String(v).trim();\n  s = s.replace(/@c\\.us$/i, '');\n  const d = s.replace(/\\D+/g, '');\n  return d || null;\n}\nconst from = j.from || {};\nlet rawTo = firstDefined(\n  j.chat_id, j.chatid, j.out_id, j.user_id, j.to, j.chatId,\n  from.chat_id, from.user_id, from.chatid, from.chatId,\n  j.phone, from.phone\n);\nlet to = onlyDigits(rawTo);\n\nif (!to) {\n  throw new Error('Campo \"to\" ausente (não há chat_id/out_id/user_id/phone).');\n}\nreturn [{ json: { to, body } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1776,
+        480
+      ],
+      "id": "d9ef3a0b-0c34-4081-bd6f-8024e14e1612",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        -1232,
+        1040
+      ],
+      "id": "55cae229-d3e8-451c-9bb2-7c60e5b3ab5c",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4.1-mini"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -1984,
+        656
+      ],
+      "id": "2d2ddba8-6b00-4f2d-9150-0970865faf85",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "01VDBC8yNagHN6US",
+          "name": "n8n free OpenAI API credits"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function safeParseJSON(v) {\n  if (!v) return null;\n  if (typeof v !== 'string') return v;\n  try { return JSON.parse(v); } catch { return null; }\n}\nfunction stripCodeFence(s) {\n  if (typeof s !== 'string') return s;\n  let t = s.trim();\n  t = t.replace(/^```json\\s*/i, '').replace(/^```\\s*/i, '');\n  t = t.replace(/```$/i, '').trim();\n  return t;\n}\nfunction extractJsonFromText(s) {\n  if (typeof s !== 'string') return null;\n  const text = stripCodeFence(s);\n  const m = text.match(/\\{[\\s\\S]*\\}$/m);\n  if (!m) return null;\n  return safeParseJSON(m[0]) || null;\n}\nfunction normPrio(v) {\n  const s = (v == null ? '' : String(v)).trim().toLowerCase();\n  if (!s) return null;\n  if (['u','urg','urgente'].includes(s)) return 'URGENTE';\n  if (['a','alta'].includes(s))          return 'ALTA';\n  if (['b','baixa','baixa prioridade'].includes(s)) return 'BAIXA';\n  if (['urgente','alta','baixa'].includes(s)) return s.toUpperCase();\n  return null;\n}\n\nconst base = $json;\nconst ctxIn = (base.context && typeof base.context === 'object') ? { ...base.context } : {};\n\nconst raw = base.output ?? base.message ?? base.result ?? null;\nconst agentObj =\n  safeParseJSON(stripCodeFence(raw)) ||\n  extractJsonFromText(raw) ||\n  null;\n\nlet prFromAgent = null;\nif (agentObj && typeof agentObj === 'object') {\n  prFromAgent = normPrio(agentObj.prioridade) ||\n                normPrio(agentObj.context?.prioridade) ||\n                null;\n}\n\nconst prioridade = prFromAgent ?? ctxIn.prioridade ?? null;\n\nconst ctxOut = prioridade ? { ...ctxIn, prioridade } : { ...ctxIn };\n\nreturn [\n  {\n    json: {\n      ...base,\n      context: ctxOut,\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1472,
+        464
+      ],
+      "id": "8fc31f67-3dce-416a-8b2e-f50ac2b4b70c",
+      "name": "Fallback"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Fallback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Criar Linha na Planilha",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Montar Responda False",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar e Normalizar": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar Linha na Planilha": {
+      "main": [
+        [
+          {
+            "node": "URGENTE",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "ALTA",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "BAIXA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calcular Métricas": {
+      "main": [
+        [
+          {
+            "node": "BDI-Users",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge Request",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "URGENTE": {
+      "main": [
+        [
+          {
+            "node": "Merge Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ALTA": {
+      "main": [
+        [
+          {
+            "node": "Merge Sheets",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "BAIXA": {
+      "main": [
+        [
+          {
+            "node": "Merge Sheets",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Merge Sheets": {
+      "main": [
+        [
+          {
+            "node": "Calcular Métricas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Request": {
+      "main": [
+        [
+          {
+            "node": "Montar Resposta True",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BDI-Users": {
+      "main": [
+        [
+          {
+            "node": "Merge Request",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Merge Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If2": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Responda False": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar Resposta True": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond to Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalizar Ultramsg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request2": {
+      "main": [
+        [
+          {
+            "node": "Realizado com Sucesso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar Ultramsg": {
+      "main": [
+        [
+          {
+            "node": "If2",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "Validar e Normalizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d3e64242-662b-4bcd-9575-3e5cc098c5ae",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d16c5e4fc3147c5c00e7263f67240294009e68b227e7940eb99b04cd1a2f81f3"
+  },
+  "id": "jvrh5sE6KwYkouAg",
+  "tags": []
+}
